@@ -344,11 +344,8 @@ class IonData(SinglefileData):
             path = pathlib.Path(directory) / 'basis.ion.xml'
             path.write_text(self.get_content(), encoding='utf8')
             sisl_atom = sisl.get_sile(path).read_basis()
-        listorb = []
-        for orb in sisl_atom.orbitals:
-            atorb = SislAtomicOrbital(orb.name(), (orb.orb.__getstate__()["r"], orb.orb.__getstate__()["f"]), q0=orb.q0)
-            listorb.append(atorb)
-        return listorb
+        # Rebuilding from radial samples makes sisl infer a different cutoff.
+        return [SislAtomicOrbital(orb.name(), orb.orb, q0=orb.q0) for orb in sisl_atom.orbitals]
 
     def get_pao_modifier(self):
         """

@@ -21,13 +21,10 @@ the source ION reader. Native checks use fixed silicon PSF and PSML fixtures,
 compare one and two MPI ranks, and run the actual `SiestaBaseWorkChain` in
 independent SQLite storage. They do not access a user's live AiiDA profile.
 
-The radial-cutoff conversion is still under scientific review. With sisl 0.20,
-the original reconstruction can shrink the cutoff even though the zeta property
-is read correctly. The identity regression and three historical PAO tests expose
-this difference. The proposed follow-up preserves the original spherical orbital
-instead of reconstructing it; it is not part of the applied compatibility change
-until that scientific decision is approved. This development line is not ready
-for release while those checks fail.
+The adapter retains the spherical orbital returned by the ION reader. With
+sisl 0.20, reconstructing it from samples changed the first Si 3s cutoff from
+3.156554 to 3.090100 Å. The regression checks all 98 orbitals in six distinct
+ION fixtures, including exact cutoff, radial grid and radial values.
 
 Upstream's pending
 [restart-input PR](https://github.com/siesta-project/aiida_siesta_plugin/pull/131)

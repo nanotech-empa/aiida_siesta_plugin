@@ -1,13 +1,25 @@
 """The sisl API adapter preserves the quantum labels and sampled radial basis."""
 
+from pathlib import Path
+
 import numpy as np
+import pytest
 import sisl
 
+from aiida_siesta.data.ion import IonData
 
-def test_orbital_identity_and_private_temporary_files(generate_ion_data, tmp_path, monkeypatch):
-    ion = generate_ion_data('Si')
-    reference_path = tmp_path / 'reference.ion.xml'
-    reference_path.write_text(ion.get_content())
+
+@pytest.mark.parametrize('fixture', [
+    'fixtures/ions/Si.ion.xml',
+    'fixtures/ions/SiDiff.ion.xml',
+    'fixtures/ions/SiTris.ion.xml',
+    'fixtures/ions/Si_with_conf.ion.xml',
+    'parsers/fixtures/siesta/default/Si.ion.xml',
+    'parsers/fixtures/siesta/default/SiDiff.ion.xml',
+])
+def test_orbital_identity_and_private_temporary_files(fixture, tmp_path, monkeypatch):
+    reference_path = Path(__file__).resolve().parents[1] / fixture
+    ion = IonData(reference_path)
     reference = sisl.get_sile(reference_path).read_basis()
     sentinel = tmp_path / 'tmp.ion.xml'
     sentinel.write_text('unrelated user file')
