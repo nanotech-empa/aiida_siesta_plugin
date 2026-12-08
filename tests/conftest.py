@@ -11,7 +11,13 @@ import os
 import pytest
 import six
 
-pytest_plugins = ['aiida.manage.tests.pytest_fixtures']  # pylint: disable=invalid-name
+pytest_plugins = ['aiida.tools.pytest_fixtures']  # pylint: disable=invalid-name
+
+
+@pytest.fixture(autouse=True)
+def isolated_profile(aiida_profile):
+    """Use an independent SQLite profile without PostgreSQL or a broker."""
+    yield aiida_profile
 #Here there is aiida_profile, aiida_localhost
 #Strange way to call it, it is the way of pytest https://docs.pytest.org/en/latest/plugins.html
 

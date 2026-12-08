@@ -22,14 +22,12 @@ classifiers = [
     'Operating System :: POSIX :: Linux',
     'Operating System :: MacOS :: MacOS X',
     'Programming Language :: Python',
-    'Programming Language :: Python :: 3.8',
-    'Programming Language :: Python :: 3.9',
-    'Programming Language :: Python :: 3.10',
+    'Programming Language :: Python :: 3.12',
 ]
 keywords = ['aiida', 'siesta', 'dft']
-requires-python = '>=3.8'
+requires-python = '>=3.12'
 dependencies = [
-    "aiida-core>=2.0.0,<3.0.0",
+    "aiida-core>=2.9.4,<3.0.0",
     "aiida-pseudo>=0.7.0",
     "ase~=3.18",
     "seekpath~=1.9,>=1.9.3",
@@ -41,8 +39,10 @@ dependencies = [
 Home = 'https://github.com/siesta-project/aiida_siesta_plugin'
 Source = 'https://github.com/siesta-project/aiida_siesta_plugin'
 Documentation = 'http://aiida-siesta-plugin.readthedocs.io'
+'EMPA maintenance' = 'https://github.com/nanotech-empa/aiida_siesta_plugin'
 
 [project.optional-dependencies]
+tests = ['pytest>=6.0', 'pytest-regressions>=2.2']
 docs = [
     "Sphinx",
     "docutils",

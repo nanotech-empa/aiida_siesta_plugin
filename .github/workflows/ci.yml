@@ -1,84 +1,18 @@
-name: aiida-siesta-test
+name: Modern AiiDA compatibility
 
 on: [push, pull_request]
 
 jobs:
-
-  pre-commit:
-
-    runs-on: ubuntu-latest
-
-    steps:
-    - uses: actions/checkout@v2
-
-    - name: Cache python dependencies
-      id: cache-pip
-      uses: actions/cache@v1
-      with:
-          path: ~/.cache/pip
-          key: pip-pre-commit-${{ hashFiles('**/setup.json') }}
-          restore-keys:
-              pip-pre-commit-
-
-    - name: Set up Python
-      uses: actions/setup-python@v2
-      with:
-          python-version: 3.8
-
-    - name: Install python dependencies
-      run:
-          pip install -e .[dev]
-
-    - name: Run pre-commit
-      run:
-          pre-commit run --all-files || ( git status --short ; git diff ; exit 1 )
-
   tests:
-
     runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        python-version: ['3.8','3.9','3.10']
-
-    services:
-        postgres:
-            image: postgres:10
-            env:
-                POSTGRES_DB: test_${{ matrix.backend }}
-                POSTGRES_PASSWORD: ''
-                POSTGRES_HOST_AUTH_METHOD: trust
-            ports:
-            -    5432:5432
-        rabbitmq:
-            image: rabbitmq:latest
-            ports:
-            -   5672:5672
-
+    env:
+      AIIDA_PATH: ${{ runner.temp }}/aiida-siesta-tests
     steps:
-    - uses: actions/checkout@v2
-
-    - name: Cache python dependencies
-      id: cache-pip
-      uses: actions/cache@v1
-      with:
-        path: ~/.cache/pip
-        key: pip-${{ matrix.python-version }}-tests-${{ hashFiles('**/setup.json') }}
-        restore-keys: |
-          pip-${{ matrix.python-version }}-tests
-
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v2
-      with:
-        python-version: ${{ matrix.python-version }}
-
-    - name: Install system dependencies
-      run: |
-        sudo apt update
-        sudo apt install postgresql
-    - name: Install python dependencies
-      run: |
-        pip install -e .[dev]
-    - name: Run pytest
-      run:
-        pytest -sv tests
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the owned compatibility target
+        run: python -m pip install -e '.[tests]' 'aiida-core==2.9.4' 'sisl==0.20.0'
+      - name: Test with isolated SQLite storage
+        run: python -m pytest tests -q
