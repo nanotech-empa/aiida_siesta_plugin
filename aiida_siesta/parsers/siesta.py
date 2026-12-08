@@ -9,6 +9,8 @@ optical calculations are   requested respectively.
 from aiida.common import OutputParsingError, exceptions
 from aiida.orm import Dict
 from aiida.parsers import Parser
+
+from aiida_siesta import __version__
 import numpy as np
 
 # pylint: disable=protected-access
@@ -409,7 +411,7 @@ class SiestaParser(Parser):
     Parser for the output of Siesta.
     """
 
-    _version = '2.0.1.dev0'
+    _version = __version__
 
     def parse(self, **kwargs):  # pylint: disable=too-many-locals,too-many-branches,too-many-statements
         """
