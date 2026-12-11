@@ -1,5 +1,28 @@
 # EMPA compatibility line
 
+The app submits the interactive `siesta.recovery` workflow. It allows five
+walltime resubmissions across the whole run. Scientific error handlers keep
+their own iteration budget. A scheduler walltime or SIESTA's explicit
+`OUT_OF_TIME` message takes precedence over incomplete XML and incidental
+convergence warnings. An unhandled failure or excepted child pauses immediately.
+An explicitly killed child terminates the workflow.
+
+A walltime restart starts the optimizer from the complete retrieved XV cell
+and coordinates, preserving site order, kinds, periodicity and constraints.
+The optimizer starts a new trajectory segment. The DM supplies an electronic
+initial guess and the SCF convergence criteria still apply. If the current DM
+is absent, the workflow searches earlier direct CalcJobs in reverse order.
+It requires the same electronic inputs, computer, prefix, kind and site order,
+periodicity and cell (within 1e-6 Å). It checks the binary DM header, sparsity
+record and expected file size with Python 3 on the calculation computer.
+When no compatible file is available it runs a fresh SCF at the latest XV.
+The new CalcJob links to the XV structure and the donor RemoteData separately.
+
+At the walltime limit, each explicit `verdi process play` permits one further
+submission. A missing or invalid XV requires a new run with a selected
+structure. A present but unreadable or malformed current DM pauses for
+inspection and is checked again on play.
+
 This fork starts at upstream `develop` commit
 `76d04250504638d8edc88a2f915690af9ff3796b`. It preserves the upstream licence,
 authorship, citation guidance, Python module paths and AiiDA entry points.

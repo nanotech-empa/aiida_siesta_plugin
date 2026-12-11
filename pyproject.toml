@@ -69,6 +69,7 @@ dev = [
 
 [project.entry-points.'aiida.workflows']
 "siesta.base" = "aiida_siesta.workflows.base:SiestaBaseWorkChain"
+"siesta.recovery" = "aiida_siesta.workflows.recovery:SiestaRecoveryWorkChain"
 "siesta.eos" = "aiida_siesta.workflows.eos:EqOfStateFixedCellShape"
 "siesta.bandgap" = "aiida_siesta.workflows.bandgap:BandgapWorkChain"
 "siesta.stm" = "aiida_siesta.workflows.stm:SiestaSTMWorkChain"

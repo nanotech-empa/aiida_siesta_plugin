@@ -318,6 +318,8 @@ class SiestaCalculation(CalcJob):
         # as attributes. They are optional, since a default is specified, but they might be changed by the user.
         # The first one is siesta specific. The others are defined in the CalcJob, here we change the default.
         spec.input('metadata.options.prefix', valid_type=str, default=cls._DEFAULT_PREFIX)
+        spec.input('metadata.options.walltime_recovery', valid_type=bool, default=False,
+                   help='Retrieve the ionic checkpoint and distinguish walltime from convergence failures.')
         spec.inputs['metadata']['options']['input_filename'].default = cls._DEFAULT_INPUT_FILE
         spec.inputs['metadata']['options']['output_filename'].default = cls._DEFAULT_OUTPUT_FILE
         spec.inputs['metadata']['options']['parser_name'].default = 'siesta.parser'
@@ -328,6 +330,8 @@ class SiestaCalculation(CalcJob):
         # Output nodes
         spec.output('output_parameters', valid_type=Dict, required=True, help='The calculation results')
         spec.output('output_structure', valid_type=StructureData, required=False, help='Optional relaxed structure')
+        spec.output('checkpoint_structure', valid_type=StructureData, required=False,
+                    help='Complete ionic geometry recovered from the XV file of an interrupted calculation.')
         spec.output('bands', valid_type=BandsData, required=False, help='Optional band structure')
         spec.output('forces_and_stress', valid_type=ArrayData, required=False, help='Optional forces and stress')
         spec.output('optical_eps2', valid_type=ArrayData, required=False, help='Optional eps2 optical data')
@@ -341,6 +345,8 @@ class SiestaCalculation(CalcJob):
         spec.exit_code(452, 'BANDS_FILE_NOT_PRODUCED', message='Bands analysis was requested, but file is not present')
         spec.exit_code(454, 'EPS2_FILE_NOT_PRODUCED', message='Optical calculation requested, but file is not present')
         spec.exit_code(450, 'SCF_NOT_CONV', message='Calculation did not reach scf convergence!')
+        spec.exit_code(455, 'SIESTA_OUT_OF_TIME', invalidates_cache=True,
+                       message='SIESTA reached its internal walltime limit.')
         spec.exit_code(451, 'GEOM_NOT_CONV', message='Calculation did not reach geometry convergence!')
         spec.exit_code(350, 'UNEXPECTED_TERMINATION', message='Statement "Job completed" not detected, unknown error')
         spec.exit_code(449, 'SPLIT_NORM', message='Split_norm parameter too small')
@@ -616,9 +622,11 @@ class SiestaCalculation(CalcJob):
         # ISSUE: Is this mechanism flexible enough? An alternative would be to
         # pass the information about which file(s) to copy in the metadata.options dictionary
         if parent_calc_folder is not None:
+            options = self.inputs.metadata.options
+            source = f'{options.prefix}.DM' if options.walltime_recovery else self._restart_copy_from
             remote_copy_list.append((
                 parent_calc_folder.computer.uuid,
-                os.path.join(parent_calc_folder.get_remote_path(), self._restart_copy_from), self._restart_copy_to
+                os.path.join(parent_calc_folder.get_remote_path(), source), self._restart_copy_to
             ))
             input_params.update({'dm-use-save-dm': "T"})
 
@@ -704,6 +712,8 @@ class SiestaCalculation(CalcJob):
 
         calcinfo.retrieve_list.append(metadataoption.output_filename)
         calcinfo.retrieve_list.append(xml_file)
+        if metadataoption.walltime_recovery:
+            calcinfo.retrieve_list.append(f'{metadataoption.prefix}.XV')
         calcinfo.retrieve_list.append(self._JSON_FILE)
         calcinfo.retrieve_list.append(self._MESSAGES_FILE)
         calcinfo.retrieve_list.append(self._BASIS_ENTHALPY_FILE)
