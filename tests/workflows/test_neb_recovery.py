@@ -96,12 +96,12 @@ def test_restart_budget_and_unhandled_failure(aiida_profile, monkeypatch):
     paused = []
     timeout = SiestaCalculation.exit_codes.SIESTA_OUT_OF_TIME.status
     job = SimpleNamespace(pk=52, is_failed=True, is_finished_ok=False, exit_status=timeout,
-                          outputs=AttributeDict(retrieved=orm.FolderData()), get_option=lambda _: 'aiida.out')
+                          outputs=AttributeDict({'retrieved': orm.FolderData()}), get_option=lambda _: 'aiida.out')
     path = orm.TrajectoryData()
     decision = orm.Dict({'usable': True, 'native_converged': False, 'barrier_stable': False, 'step': 7})
     monkeypatch.setattr(neb_recovery, 'assess_segment', lambda *args, **kwargs: {'status': decision, 'path': path})
-    proc = SimpleNamespace(inputs=AttributeDict(starting_path=path, max_walltime_restarts=orm.Int(5)),
-                           ctx=AttributeDict(neb_wk=job, attempt=0, repeat=True, walltime_restarts=0),
+    proc = SimpleNamespace(inputs=AttributeDict({'starting_path': path, 'max_walltime_restarts': orm.Int(5)}),
+                           ctx=AttributeDict({'neb_wk': job, 'attempt': 0, 'repeat': True, 'walltime_restarts': 0}),
                            out=lambda *args: None, pause=paused.append, report=lambda *_: None)
     for i in range(6):
         proc.ctx.attempt += 1
