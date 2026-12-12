@@ -15,7 +15,7 @@ from aiida_siesta.utils.xyz_utils import write_xyz_file_from_structure
 
 
 @calcfunction
-def parse_neb(retrieved, ref_structure):
+def parse_neb(retrieved, ref_structure, expected_images=None):
     """
     Wrapper to preserve provenance.
 
@@ -25,33 +25,38 @@ def parse_neb(retrieved, ref_structure):
     :return: a Trajectory object generated from the .xyz files, and
              with extra arrays for NEB results.
     """
-    import os
-    import tempfile
+    from tempfile import TemporaryDirectory
+    from pathlib import Path
 
-    from aiida.orm import TrajectoryData
+    import numpy as np
 
     from aiida_siesta.utils.neb import parse_neb_results
-    from aiida_siesta.utils.xyz_utils import get_structure_list_from_folder
+    from aiida_siesta.utils.xyz_utils import get_positions_from_xyz_file
 
-    with tempfile.TemporaryDirectory() as dirpath:
-        retrieved.copy_tree(dirpath)
-        struct_list = get_structure_list_from_folder(dirpath, ref_structure)
-
-    traj = TrajectoryData(struct_list)
-
-    annotated_traj = None
-
-    neb_results_file = 'NEB.results'
-    if neb_results_file in retrieved.list_object_names():
-        with tempfile.TemporaryDirectory() as dirpath:
-            retrieved.copy_tree(dirpath)
-            neb_results_path = os.path.join(dirpath, neb_results_file)
-            annotated_traj = parse_neb_results(neb_results_path, traj)
-
-        _kinds_raw = [k.get_raw() for k in ref_structure.kinds]
-        annotated_traj.set_attribute('kinds', _kinds_raw)
-
-    return annotated_traj
+    with TemporaryDirectory() as directory:
+        retrieved.base.repository.copy_tree(directory)
+        folder = Path(directory)
+        images = {p.name for p in folder.glob('image-*.xyz')}
+        count = len(images) if expected_images is None else expected_images.value
+        if count < 3 or images != {f'image-{i}.xyz' for i in range(count)}:
+            return None
+        if not (folder / 'NEB.results').is_file():
+            return None
+        structures = []
+        try:
+            for index in range(count):
+                positions = get_positions_from_xyz_file(folder / f'image-{index}.xyz')
+                if not np.isfinite(positions).all():
+                    return None
+                image = ref_structure.clone()
+                # Ghost sites follow the physical atoms.
+                image.reset_sites_positions(positions[:len(image.sites)])
+                structures.append(image)
+            result = parse_neb_results(folder / 'NEB.results', orm.TrajectoryData(structurelist=structures))
+        except (ValueError, TypeError):
+            return None
+    result.base.attributes.set('kinds', [kind.get_raw() for kind in ref_structure.kinds])
+    return result
 
 
 def validate_starting_path(value, _):
@@ -67,7 +72,7 @@ def validate_starting_path(value, _):
     if value.numsteps == 2:
         return 'The trajectory data object contains only two structures...'
 
-    if "kinds" not in value.attributes:
+    if "kinds" not in value.base.attributes.all:
         return "No kinds attribute found in TrajectoryData object"
 
 
@@ -128,7 +133,7 @@ class SiestaBaseNEBWorkChain(WorkChain):
         path = self.inputs.starting_path
 
         # Create proper kinds list from list of raw dictionaries
-        _kinds_raw = path.get_attribute('kinds')
+        _kinds_raw = path.base.attributes.get('kinds')
         _kinds = [Kind(raw=kr) for kr in _kinds_raw]
 
         ref_structure = path.get_step_structure(0, custom_kinds=_kinds)
@@ -207,9 +212,9 @@ class SiestaBaseNEBWorkChain(WorkChain):
         retrieved_folder = outps['retrieved']
         ref_structure = self.ctx.reference_structure
 
-        annotated_traj = parse_neb(retrieved_folder, ref_structure)
+        annotated_traj = parse_neb(retrieved_folder, ref_structure, orm.Int(self.inputs.starting_path.numsteps))
         # Get better diagnostics from calcfunction...
-        if annotated_traj is None:
+        if not isinstance(annotated_traj, orm.TrajectoryData):
             return self.exit_codes.NO_NEB_XYZ_FILES
         if annotated_traj.numsteps == 0:
             return self.exit_codes.NO_NEB_XYZ_FILES
@@ -217,7 +222,7 @@ class SiestaBaseNEBWorkChain(WorkChain):
         self.report('NEB outputs retrived succesfully.')
 
         self.out('neb_output_package', annotated_traj)
-        n_iterations = annotated_traj.get_attribute('neb_iterations')
+        n_iterations = annotated_traj.base.attributes.get('neb_iterations')
         self.report(f'NEB process done in {n_iterations} iterations.')
 
 

@@ -164,8 +164,6 @@ function siesta_comm()
       -- force the initial image to be the first one to run
       current_image = 0
       siesta_update_DM(0, current_image)
-      --Write xyz File
-      siesta_update_xyz(current_image)
       IOprint(NEB[current_image].R)
 
       ret_tbl = {'geom.xa'}
@@ -191,7 +189,6 @@ function siesta_comm()
       -- we need to re-organize the DM files for faster convergence
       -- pass whether the image is the same
       siesta_update_DM(old_image, current_image)
-      siesta_update_xyz(current_image)
       IOprint(NEB[current_image].R)
 
    end
@@ -299,6 +296,10 @@ function siesta_move(siesta)
    -- the current steps results to the result file
    -- (this HAS to be done before updating the coordinates)
    NEB:save( siesta.IONode )
+   -- Archive the coordinates for precisely the energies just written.
+   for img = 0, NEB.n_images + 1 do
+      siesta_update_xyz(img)
+   end
 
    -- Now we may copy over the coordinates (otherwise
    -- we do a consecutive update, and then overwrite)
