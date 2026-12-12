@@ -334,24 +334,18 @@ class IonData(SinglefileData):
         """
         Use sisl to read the file and return the orbitals.
         """
-        import os
+        import tempfile
 
         import sisl
 
         from aiida_siesta.data.atomic_orbitals import SislAtomicOrbital
 
-        tmp_file = open("tmp.ion.xml", "w", encoding='utf8')  #pylint: disable=consider-using-with
-        tmp_file.write(self.get_content())
-        tmp_file.close()
-        sile = sisl.get_sile("tmp.ion.xml")
-        sisl_atom = sile.read_basis()
-        listorb = []
-        for orb in sisl_atom.orbitals:
-            atorb = SislAtomicOrbital(orb.name(), (orb.orb.__getstate__()["r"], orb.orb.__getstate__()["f"]), q0=orb.q0)
-            listorb.append(atorb)
-        os.remove("tmp.ion.xml")
-
-        return listorb
+        with tempfile.TemporaryDirectory(prefix='siesta-ion-') as directory:
+            path = pathlib.Path(directory) / 'basis.ion.xml'
+            path.write_text(self.get_content(), encoding='utf8')
+            sisl_atom = sisl.get_sile(path).read_basis()
+        # Rebuilding from radial samples makes sisl infer a different cutoff.
+        return [SislAtomicOrbital(orb.name(), orb.orb, q0=orb.q0) for orb in sisl_atom.orbitals]
 
     def get_pao_modifier(self):
         """

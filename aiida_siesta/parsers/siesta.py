@@ -9,6 +9,9 @@ optical calculations are   requested respectively.
 from aiida.common import OutputParsingError, exceptions
 from aiida.orm import Dict
 from aiida.parsers import Parser
+
+from aiida_siesta import __version__
+from aiida_siesta.parsers.checkpoint import out_of_time, read_xv
 import numpy as np
 
 # pylint: disable=protected-access
@@ -409,7 +412,7 @@ class SiestaParser(Parser):
     Parser for the output of Siesta.
     """
 
-    _version = '2.0.1.dev0'
+    _version = __version__
 
     def parse(self, **kwargs):  # pylint: disable=too-many-locals,too-many-branches,too-many-statements
         """
@@ -424,6 +427,24 @@ class SiestaParser(Parser):
             output_folder = self.retrieved
         except exceptions.NotExistent:
             raise OutputParsingError("Folder not retrieved")
+
+        if self.node.get_option('walltime_recovery'):
+            scheduler_timeout = self.exit_codes.ERROR_SCHEDULER_OUT_OF_WALLTIME
+            scheduler_status = self.node.exit_status
+            names = ('MESSAGES', self.node.get_option('output_filename'), self.node.get_option('scheduler_stderr'))
+            if scheduler_status == scheduler_timeout.status or (not scheduler_status and out_of_time(output_folder, names)):
+                prefix = self.node.get_option('prefix')
+                try:
+                    with output_folder.base.repository.open(f'{prefix}.XV') as handle:
+                        geometry = read_xv(handle, self.node.inputs.structure)
+                except (FileNotFoundError, ValueError) as exc:
+                    self.logger.warning(f'Cannot use {prefix}.XV as an ionic checkpoint: {exc}')
+                else:
+                    self.out('checkpoint_structure', geometry)
+                return scheduler_timeout if scheduler_status else self.exit_codes.SIESTA_OUT_OF_TIME
+            if scheduler_status:
+                # An OOM or other scheduler failure also takes precedence over partial XML.
+                return ExitCode(scheduler_status, self.node.exit_message)
 
         xml_name = str(self.node.get_option('prefix')) + ".xml"
         if xml_name not in output_folder.list_object_names():

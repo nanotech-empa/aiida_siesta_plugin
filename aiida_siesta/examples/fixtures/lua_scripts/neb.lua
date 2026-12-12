@@ -86,6 +86,32 @@ end
 
 -- Now we have all images...
 local NEB = flos.NEB(images,{k=k_spring})
+-- A continuation re-evaluates the saved path as the same FLOS iteration.
+local offset = configEnv.neb_iteration_offset
+local segment_step = 0
+if offset then
+   NEB.niter = offset
+end
+
+-- Publish one complete generation. A walltime during a write leaves the
+-- previous snapshot available, even if NEB.results or an XYZ is incomplete.
+local function checkpoint(relaxed)
+   if not offset or not siesta.IONode then return end
+   local f = assert(io.open("NEB.checkpoint.tmp", "w"))
+   local function write(...) assert(f:write(...)) end
+   write(("FLOS-NEB-1 %d %d %d %d %d\n"):format(segment_step, NEB.niter,
+         NEB._climbing, NEB.n_images + 2, relaxed and 1 or 0))
+   for img = 0, NEB.n_images + 1 do
+      local R = NEB[img].R
+      write(("%d %d %.17g\n"):format(img, #R, NEB[img].E))
+      for atom = 1, #R do
+         write(("%.17g %.17g %.17g\n"):format(R[atom][1], R[atom][2], R[atom][3]))
+      end
+   end
+   assert(f:close())
+   assert(os.rename("NEB.checkpoint.tmp", "NEB.checkpoint"))
+end
+
 if siesta.IONode then
    NEB:info()
 end
@@ -164,8 +190,6 @@ function siesta_comm()
       -- force the initial image to be the first one to run
       current_image = 0
       siesta_update_DM(0, current_image)
-      --Write xyz File
-      siesta_update_xyz(current_image)
       IOprint(NEB[current_image].R)
 
       ret_tbl = {'geom.xa'}
@@ -191,7 +215,6 @@ function siesta_comm()
       -- we need to re-organize the DM files for faster convergence
       -- pass whether the image is the same
       siesta_update_DM(old_image, current_image)
-      siesta_update_xyz(current_image)
       IOprint(NEB[current_image].R)
 
    end
@@ -208,6 +231,9 @@ function siesta_move(siesta)
    -- First update the coordinates, forces and energy for the
    -- just calculated image
    NEB[current_image]:set{F=fa, E=E}
+   if offset then
+      IOprint(("LUA/NEB evaluated image %d energy %.17g"):format(current_image, E))
+   end
 
    if current_image == 0 then
       -- Perform the final image, to retain that information
@@ -299,6 +325,12 @@ function siesta_move(siesta)
    -- the current steps results to the result file
    -- (this HAS to be done before updating the coordinates)
    NEB:save( siesta.IONode )
+   segment_step = segment_step + 1
+   checkpoint(relaxed)
+   -- Archive the coordinates for precisely the energies just written.
+   for img = 0, NEB.n_images + 1 do
+      siesta_update_xyz(img)
+   end
 
    -- Now we may copy over the coordinates (otherwise
    -- we do a consecutive update, and then overwrite)

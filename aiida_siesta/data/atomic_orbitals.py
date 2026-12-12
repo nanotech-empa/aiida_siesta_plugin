@@ -40,7 +40,9 @@ class SislAtomicOrbital(AtomicOrbital):
         orbital_dict["n"] = self.n
         orbital_dict["l"] = self.l
         orbital_dict["m"] = self.m
-        orbital_dict["Z"] = self.Z
+        # sisl renamed the zeta-shell property. Preserve our historical data
+        # key and its meaning for existing AiiDA workflows and archives.
+        orbital_dict["Z"] = self.zeta if hasattr(self, 'zeta') else self.Z
         orbital_dict["P"] = self.P
         orbital_dict["R"] = self.R
         orbital_dict["q0"] = self.q0
