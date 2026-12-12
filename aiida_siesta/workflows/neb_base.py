@@ -15,6 +15,18 @@ from aiida_siesta.utils.xyz_utils import write_xyz_file_from_structure
 
 
 @calcfunction
+def prepare_neb_images(path, basis=None):
+    """Stage the replica files with an input link to the exact trajectory used."""
+    kinds = [Kind(raw=k) for k in path.base.attributes.get('kinds')]
+    with SandboxFolder() as folder:
+        for i in range(path.numsteps):
+            image = path.get_step_structure(i, custom_kinds=kinds)
+            structure, _ = add_ghost_sites_to_structure(image, basis)
+            write_xyz_file_from_structure(structure, folder.get_abs_path(f'image-{i}.xyz'))
+        return orm.FolderData(tree=folder.abspath)
+
+
+@calcfunction
 def parse_neb(retrieved, ref_structure, expected_images=None):
     """
     Wrapper to preserve provenance.
@@ -145,28 +157,10 @@ class SiestaBaseNEBWorkChain(WorkChain):
         """
         inputs = self.exposed_inputs(SiestaCalculation)
 
-        neb_path = self.inputs.starting_path
+        neb_path = self.ctx.get('restart_path', self.inputs.starting_path)
 
-        kinds = self.ctx.reference_structure.kinds
-        # Where to find the ghost information
-        if 'basis' in inputs:
-            ghost_dict = self.inputs.basis
-        else:
-            ghost_dict = None
-        neb_image_prefix = 'image-'
-
-        # Temporary folder
-        with SandboxFolder() as folder:
-            folder_path = folder.abspath
-
-            # loop over structures and create xyz files
-            for i in range(neb_path.numsteps):
-                s_image_phys = neb_path.get_step_structure(i, custom_kinds=kinds)
-                s_image, dummy = add_ghost_sites_to_structure(s_image_phys, ghost_dict)
-                filename = folder.get_abs_path(f"{neb_image_prefix}{i}.xyz")
-                write_xyz_file_from_structure(s_image, filename)
-
-            lua_input_files = orm.FolderData(tree=folder_path)
+        lua_input_files = prepare_neb_images(neb_path, **(
+            {'basis': self.inputs.basis} if 'basis' in self.inputs else {}))
 
         n_images = self.inputs.starting_path.numsteps - 2
 
@@ -175,7 +169,7 @@ class SiestaBaseNEBWorkChain(WorkChain):
         lua_parameters = {}
         lua_parameters['neb_spring_constant'] = spring_constant
         lua_parameters['number_of_internal_images_in_path'] = n_images
-        lua_parameters['neb_image_file_prefix'] = neb_image_prefix
+        lua_parameters['neb_image_file_prefix'] = 'image-'
 
         inputs['lua'] = {}
         inputs['lua']['script'] = self.inputs.neb_script
@@ -192,10 +186,14 @@ class SiestaBaseNEBWorkChain(WorkChain):
             'options': self.inputs.options.get_dict(),
         }
 
+        self.configure_segment(inputs)
         running = self.submit(SiestaCalculation, **inputs)
         self.report(f'Launched SiestaCalculation<{running.pk}> for NEB.')
 
         return ToContext(neb_wk=running)
+
+    def configure_segment(self, inputs):
+        """Hook for the checkpoint-aware native driver."""
 
     def run_results(self):
         """

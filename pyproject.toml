@@ -74,6 +74,7 @@ dev = [
 "siesta.bandgap" = "aiida_siesta.workflows.bandgap:BandgapWorkChain"
 "siesta.stm" = "aiida_siesta.workflows.stm:SiestaSTMWorkChain"
 "siesta.baseneb" = "aiida_siesta.workflows.neb_base:SiestaBaseNEBWorkChain"
+"siesta.neb_recovery" = "aiida_siesta.workflows.neb_recovery:SiestaNEBRecoveryWorkChain"
 "siesta.epsilon" = "aiida_siesta.workflows.epsilon:EpsilonWorkChain"
 "siesta.iterator" = "aiida_siesta.workflows.iterate:SiestaIterator"
 "siesta.converger" = "aiida_siesta.workflows.converge:SiestaConverger"
