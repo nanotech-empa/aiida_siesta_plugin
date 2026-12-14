@@ -85,7 +85,8 @@ for i = 0, n_images + 1 do
 end
 
 -- Now we have all images...
-local NEB = flos.NEB(images,{k=k_spring})
+local climbing_after = configEnv.neb_climbing_after
+local NEB = flos.NEB(images, {k=k_spring, climbing=climbing_after})
 -- A continuation re-evaluates the saved path as the same FLOS iteration.
 local offset = configEnv.neb_iteration_offset
 local segment_step = 0
@@ -291,9 +292,12 @@ function siesta_move(siesta)
       -- Get the correct NEB force (note that the relaxation
       -- methods require the negative force)
       local F = NEB:force(img, siesta.IONode)
+      -- climbing(img) tests the local energy maximum alone. FLOS also
+      -- checks the global iteration before applying its climbing force.
+      local climbing = NEB.niter > NEB._climbing and NEB:climbing(img)
       IOprint("NEB: max F on image ".. img ..
 		 (" = %10.5f, climbing = %s"):format(F:norm():max(),
-						     tostring(NEB:climbing(img))) )
+						     tostring(climbing)) )
 
       -- Prepare the relaxation for image `img`
       local all_xa, weight = {}, flos.Array( #relax[img] )
@@ -324,6 +328,11 @@ function siesta_move(siesta)
    -- Before we update the coordinates we will write
    -- the current steps results to the result file
    -- (this HAS to be done before updating the coordinates)
+   -- Do not end a requested CI run on the ordinary NEB force criterion.
+   -- NEB.niter includes the offset when replaying a checkpoint.
+   if climbing_after ~= nil and NEB.niter <= climbing_after then
+      relaxed = false
+   end
    NEB:save( siesta.IONode )
    segment_step = segment_step + 1
    checkpoint(relaxed)
