@@ -4,6 +4,7 @@ The protocol manager.
 """
 
 import os
+from copy import deepcopy
 
 from aiida.common import exceptions
 from aiida.orm import Group
@@ -39,14 +40,20 @@ class ProtocolManager:
     the API to use the protocols.
     """
 
-    def __init__(self):
+    def __init__(self, *, protocols=None, default_protocol=None):
         """
         Construct an instance of ProtocolMainager.
 
         Validate the class attribute _calc_types set by the sub class
         and the presence of correct sintax in the protocols files (custom protocols can be set by users).
         """
-        self._initialize_protocols()
+        if protocols is None:
+            self._initialize_protocols()
+        else:
+            # An application may supply a submission-local registry. Never
+            # mutate its source dictionary, environment or installed YAML.
+            self._protocols = deepcopy(protocols)
+            self._default_protocol = default_protocol or 'standard_psml'
 
         #Here we chack that each protocols implement correct syntax and mandatory entries
         self._protocols_checks()
@@ -118,7 +125,7 @@ class ProtocolManager:
                     'but no family with this name is loaded in the database'
                 )
                 try:
-                    Group.get(label=famname)
+                    Group.collection.get(label=famname)
                 except exceptions.NotExistent:
                     raise_invalid(messagg)
 
@@ -352,7 +359,7 @@ class ProtocolManager:
         Get pseudo from family.
         """
         family = self._protocols[key]["pseudo_family"]
-        group = Group.get(label=family)
+        group = Group.collection.get(label=family)
 
         pseudos = group.get_pseudos(structure=structure)
         return pseudos

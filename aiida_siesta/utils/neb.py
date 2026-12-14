@@ -49,9 +49,13 @@ def parse_neb_results(file, traj_in):
 
     # digest the whole file
 
-    data = np.loadtxt(file)
+    data = np.loadtxt(file, ndmin=2)
+    if (data.shape[1] < 6 or not len(data) or len(data) % n_images
+            or not np.isfinite(data[:, :6]).all()
+            or not np.all(data[:, 0].reshape(-1, n_images) == np.arange(n_images))):
+        raise ValueError('NEB.results does not contain complete, ordered image cycles.')
 
-    number_of_neb_iterations = int(len(data) / n_images)
+    number_of_neb_iterations = len(data) // n_images
 
     # Get the data for the final iteration
     final = data[-n_images:]
@@ -64,8 +68,8 @@ def parse_neb_results(file, traj_in):
     max_neb = min(energies)
     barrier = abs(max_neb - min_neb)
 
-    traj.set_attribute('barrier', barrier)
-    traj.set_attribute('neb_iterations', number_of_neb_iterations)
+    traj.base.attributes.set('barrier', barrier)
+    traj.base.attributes.set('neb_iterations', number_of_neb_iterations)
     traj.set_array('reaction_coordinates', final[:, 1])
     traj.set_array('energies', energies)
     traj.set_array('ediff', final[:, 3])

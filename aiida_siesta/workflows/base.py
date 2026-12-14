@@ -275,9 +275,9 @@ class SiestaBaseWorkChain(BaseRestartWorkChain):
         return ProcessHandlerReport(True, self.exit_codes.ERROR_BANDS_PARSING)
 
     @classmethod
-    def inputs_generator(cls):  # pylint: disable=no-self-argument,no-self-use
+    def inputs_generator(cls, *, protocols=None, default_protocol=None):
         """
         Get the input generator.
         """
         from aiida_siesta.utils.protocols_system.input_generators import BaseWorkChainInputGenerator
-        return BaseWorkChainInputGenerator(cls)
+        return BaseWorkChainInputGenerator(cls, protocols=protocols, default_protocol=default_protocol)

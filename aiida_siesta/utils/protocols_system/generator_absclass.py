@@ -37,14 +37,14 @@ class InputGenerator(ProtocolManager, metaclass=ABCMeta):
 
     _calc_types = None
 
-    def __init__(self, workchain_class):
+    def __init__(self, workchain_class, *, protocols=None, default_protocol=None):
         """
         Construct an instance of ProtocolManager.
 
         Valida the class attribute _calc_types set by the sub class
         and the presence of correct sintax in the protocols files (custom protocols can be set by users).
         """
-        super().__init__()
+        super().__init__(protocols=protocols, default_protocol=default_protocol)
 
         if self._calc_types is None:
             message = f'invalid inputs generator `{self.__class__.__name__}`: does not define `_calc_types`'

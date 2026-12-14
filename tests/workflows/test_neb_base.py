@@ -99,6 +99,24 @@ def test_run_results(aiida_profile, generate_workchain_neb_base):
 
     process = generate_workchain_neb_base(exit_code=ExitCode(0))
     process.create_reference_structure()
-    process.run_results()
 
-    assert ("neb_output_package" in process.outputs)
+    # The legacy fixture has seven energies but only four (non-contiguous) XYZ files.
+    assert process.run_results() == process.exit_codes.NO_NEB_XYZ_FILES
+
+
+def test_numeric_image_order_and_incomplete_cycle(aiida_profile, tmp_path):
+    import numpy as np
+    from aiida_siesta.workflows.neb_base import parse_neb
+
+    structure = orm.StructureData(cell=np.eye(3) * 20)
+    structure.append_atom(symbols='H', position=(0, 0, 0))
+    for index in range(12):
+        (tmp_path / f'image-{index}.xyz').write_text(f'1\n\nH {index} 0 0\n')
+    (tmp_path / 'other.xyz').write_text('unrelated file')
+    data = np.tile(np.arange(12)[:, None], (1, 6))
+    np.savetxt(tmp_path / 'NEB.results', data)
+    result = parse_neb(orm.FolderData(tree=tmp_path), structure, orm.Int(12))
+    np.testing.assert_array_equal(result.get_array('positions')[:, 0, 0], np.arange(12))
+    np.testing.assert_array_equal(result.get_array('energies'), np.arange(12))
+    np.savetxt(tmp_path / 'NEB.results', np.vstack((data, data[:1])))
+    assert not parse_neb(orm.FolderData(tree=tmp_path), structure, orm.Int(12))

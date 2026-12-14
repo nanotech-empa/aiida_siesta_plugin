@@ -3,6 +3,9 @@ import pytest
 
 from aiida_siesta.utils.pao_manager import PaoManager
 
+# The Si and Si_with_conf ION files specify polarization cutoffs of
+# 7.65929202428 and 5.96502346213 Bohr. These are the reader's values in angstrom.
+SI_POLARIZATION_RADII = {1: 4.053122790900083, 2: 3.15655447866091}
 
 def test_set_from_ion(generate_ion_data):
 
@@ -14,7 +17,7 @@ def test_set_from_ion(generate_ion_data):
 
     assert pao_man.name == "Si"
     assert pao_man._gen_dict is not None
-    assert pao_man._pol_dict == {3: {1: {1: 4.0531999999999995, 2: 3.1566}}}
+    assert pao_man._pol_dict == {3: {1: SI_POLARIZATION_RADII}}
     assert pao_man._conf_dict == {}
 
 def test_validator_and_get_pao_block():
@@ -54,10 +57,10 @@ def test_confinements_features(generate_ion_data):
 
     assert pao_man.name == "Si"
     assert pao_man._gen_dict is not None
-    assert pao_man._pol_dict == {3: {1: {1: 4.0531999999999995, 2: 3.1566}}}
+    assert pao_man._pol_dict == {3: {1: SI_POLARIZATION_RADII}}
     assert pao_man._conf_dict == {'Q': {3: {1: [3.0, 0.5, 0.01]}}, 'E': {3: {0: [2.0, 0.3]}}}
 
-    assert pao_man.get_pao_block() == 'Si 2\n  n=3  0  2 E 2.0 0.3 \n 5.965078\t 4.419101\n  n=3  1  2 P 2 Q 3.0 0.5 0.01 \n 7.659398\t 5.13417'
+    assert pao_man.get_pao_block() == 'Si 2\n  n=3  0  2 E 2.0 0.3 \n 5.964992\t 4.418929\n  n=3  1  2 P 2 Q 3.0 0.5 0.01 \n 7.659252\t 5.134092'
 
 def test_pao_size(generate_ion_data):
 
@@ -187,7 +190,7 @@ def test_remove_polarization_occu(generate_ion_data):
     assert pao_man._pol_occu == {3: {1: {1: 0.0, 2: 0.0}}}
 
     pao_man.remove_polarization(3,1)
-    assert pao_man._pol_dict == {3: {1: {1: 4.0531999999999995}}}
+    assert pao_man._pol_dict == {3: {1: {1: SI_POLARIZATION_RADII[1]}}}
     assert pao_man._pol_occu == {3: {1: {1: 0.0}}}
 
     pao_man.remove_polarization(3,1)
