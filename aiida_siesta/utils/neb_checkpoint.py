@@ -51,6 +51,8 @@ def verify_stdout(stream, records):
     expected = iter([0, count - 1, *range(1, count - 1)])
     evaluated = {}
     forces = []
+    climbing = []
+    active = []
     cycle = 0
     scf_ok = False
     complete = False
@@ -74,25 +76,29 @@ def verify_stdout(stream, records):
             evaluated[index] = float(fields[-1])
             scf_ok = False
         elif line.startswith('NEB: max F on image '):
-            match = re.fullmatch(r'NEB: max F on image (\d+) =\s*(\S+), climbing = (?:true|false)', line)
+            match = re.fullmatch(r'NEB: max F on image (\d+) =\s*(\S+), climbing = (true|false)', line)
             if not match or int(match[1]) != len(forces) + 1 or next(expected, None) is not None:
                 raise ValueError('Incomplete native NEB force report')
             forces.append(float(match[2]))
+            if match[3] == 'true':
+                active.append(int(match[1]))
             if len(forces) == count - 2:
                 if not np.allclose([evaluated[i] for i in range(count)], records[cycle, :, 2],
                                    atol=1e-8, rtol=6e-14):
                     raise ValueError('Replica SCF energies disagree with NEB.results')
                 if not np.allclose(forces, records[cycle, 1:-1, 5], atol=5.01e-6, rtol=0):
                     raise ValueError('Native NEB forces disagree with NEB.results')
+                climbing.append(active)
+                active = []
                 cycle += 1
                 expected = iter(range(1, count - 1))
                 forces = []
     if cycle != len(records):
         raise ValueError('Missing verified SCFs or force reports for the checkpoint')
-    return complete
+    return complete, climbing
 
 
-def barrier_history(records, step, ci_after, previous, threshold):
+def barrier_history(records, step, ci_after, previous, threshold, climbing=None):
     """Range of each directional barrier over three consecutive post-warmup profiles."""
     energies = records[:, :, 2]
     barriers = energies.max(axis=1)[:, None] - energies[:, [0, -1]]
@@ -105,6 +111,9 @@ def barrier_history(records, step, ci_after, previous, threshold):
         if not np.allclose(energies[0], previous['energies_ev'], atol=1e-5, rtol=0):
             window = []
     for i, pair in enumerate(barriers.tolist()):
+        if climbing is not None and not climbing[i]:
+            window = []
+            continue
         if i == 0 and previous:
             continue
         window = (window + [pair])[-3:] if start + i > ci_after else []
@@ -115,7 +124,8 @@ def barrier_history(records, step, ci_after, previous, threshold):
 
 
 @calcfunction
-def assess_segment(retrieved, starting_path, output_filename, previous=None, threshold_ev=None, basis=None):
+def assess_segment(retrieved, starting_path, output_filename, previous=None, threshold_ev=None, basis=None,
+                   climbing_after=None):
     """The trajectory and decision both link to the immutable retrieved calculation output."""
     from aiida.orm.nodes.data.structure import Kind
 
@@ -133,6 +143,10 @@ def assess_segment(retrieved, starting_path, output_filename, previous=None, thr
             local, step, ci_after, relaxed, energy, positions = snapshot(handle, count, len(full.sites))
         if previous is None and local != step:
             raise ValueError('Unexpected counter in initial segment')
+        if climbing_after is not None and ci_after != climbing_after.value:
+            raise ValueError('The driver did not use the requested climbing-image delay')
+        if previous is not None and ci_after != previous['ci_after']:
+            raise ValueError('The climbing-image delay changed at restart')
         if not np.allclose(positions[[0, -1], :atoms], initial[[0, -1]], atol=1e-7, rtol=0):
             raise ValueError('Checkpoint endpoints differ from the input path')
         if len(full.sites) > atoms and not np.allclose(positions[:, atoms:],
@@ -147,8 +161,13 @@ def assess_segment(retrieved, starting_path, output_filename, previous=None, thr
                 if any('SCF_NOT_CONV' in line and 'wall time exhaustion' not in line for line in handle):
                     raise ValueError('SIESTA reported an unconverged electronic calculation')
         with repo.open(output_filename.value) as handle:
-            finished = verify_stdout(handle, rows)
-        report = barrier_history(rows, step, ci_after, previous.get_dict() if previous is not None else {}, threshold)
+            finished, climbing = verify_stdout(handle, rows)
+        # Older drivers logged candidate maxima even during warm-up.
+        for i in range(local):
+            if step - local + i + 1 <= ci_after:
+                climbing[i] = []
+        report = barrier_history(rows, step, ci_after, previous.get_dict() if previous is not None else {}, threshold,
+                                 climbing if climbing_after is not None else None)
     except (OSError, KeyError, ValueError, IndexError) as exc:
         return {'status': orm.Dict(dict(usable=False, reason=str(exc)))}
 
@@ -162,6 +181,14 @@ def assess_segment(retrieved, starting_path, output_filename, previous=None, thr
                                       barrier=float(np.ptp(energy))))
     for column, key in enumerate(('reaction_coordinates', 'energies', 'ediff', 'curvature', 'max_force'), 1):
         path.set_array(key, rows[-1, :, column])
-    report.update(usable=True, native_converged=relaxed and finished, threshold_ev=threshold, ci_after=ci_after,
+    converged = relaxed and finished
+    if climbing_after is not None and converged and not climbing[-1]:
+        # Preserve the path for inspection. The recovery workflow pauses if a
+        # completed calculation did not confirm the requested convergence.
+        converged = False
+        report['reason'] = ('Forces converged during ordinary NEB before climbing was enabled' if step <= ci_after else
+                            'Forces converged but FLOS found no climbing image. Inspect the sampled energy profile')
+    report.update(usable=True, native_converged=converged, threshold_ev=threshold, ci_after=ci_after,
+                  climbing_images=climbing[-1],
                   max_force_ev_ang=float(rows[-1, 1:-1, 5].max()))
     return {'path': path, 'status': orm.Dict(report)}

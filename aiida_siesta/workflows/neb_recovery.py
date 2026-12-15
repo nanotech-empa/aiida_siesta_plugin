@@ -16,6 +16,12 @@ def positive_threshold(value, _):
     return None
 
 
+def validate_climbing_after(value, _):
+    if value.value < 0:
+        return 'The number of ordinary NEB iterations must be nonnegative.'
+    return None
+
+
 class SiestaNEBRecoveryWorkChain(SiestaBaseNEBWorkChain):
     """Use atomic path snapshots from the bundled FLOS driver."""
     @classmethod
@@ -23,6 +29,9 @@ class SiestaNEBRecoveryWorkChain(SiestaBaseNEBWorkChain):
         super().define(spec)
         spec.input('max_walltime_restarts', valid_type=orm.Int, default=lambda: orm.Int(5), validator=nonnegative)
         spec.input('barrier_threshold_ev', valid_type=orm.Float, required=False, validator=positive_threshold)
+        spec.input('climbing_after', valid_type=orm.Int, required=False, validator=validate_climbing_after,
+                   help='Ordinary NEB iterations before requiring climbing. Zero enables it immediately. '
+                        'Omit for legacy drivers with their own convergence policy.')
         spec.output('barrier_status', valid_type=orm.Dict, required=False)
         spec.output_namespace('segments', dynamic=True, valid_type=orm.Dict, required=False)
         spec.exit_code(203, 'ERROR_NO_VERIFIED_PATH', message='No verified NEB path at the last interruption.')
@@ -43,9 +52,11 @@ class SiestaNEBRecoveryWorkChain(SiestaBaseNEBWorkChain):
         inputs['metadata']['options']['walltime_recovery'] = True
         previous = self.ctx.get('decision')
         offset = previous['step'] - 1 if previous is not None else 0
-        inputs['lua']['parameters'] = orm.Dict({
-            **inputs['lua']['parameters'].get_dict(), 'neb_iteration_offset': offset,
-        })
+        parameters = inputs['lua']['parameters'].get_dict()
+        parameters['neb_iteration_offset'] = offset
+        if 'climbing_after' in self.inputs:
+            parameters['neb_climbing_after'] = self.inputs.climbing_after.value
+        inputs['lua']['parameters'] = orm.Dict(parameters)
         inputs['lua']['retrieve_list'] = orm.List([*inputs['lua']['retrieve_list'].get_list(), 'NEB.checkpoint'])
 
     def inspect_segment(self):
@@ -67,6 +78,8 @@ class SiestaNEBRecoveryWorkChain(SiestaBaseNEBWorkChain):
             kwargs['basis'] = self.inputs.basis
         if 'barrier_threshold_ev' in self.inputs:
             kwargs['threshold_ev'] = self.inputs.barrier_threshold_ev
+        if 'climbing_after' in self.inputs:
+            kwargs['climbing_after'] = self.inputs.climbing_after
         if 'decision' in self.ctx:
             kwargs['previous'] = self.ctx.decision
         result = assess_segment(job.outputs.retrieved, self.ctx.get('restart_path', self.inputs.starting_path),

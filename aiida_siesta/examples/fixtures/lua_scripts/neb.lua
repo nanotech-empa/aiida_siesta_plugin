@@ -85,7 +85,8 @@ for i = 0, n_images + 1 do
 end
 
 -- Now we have all images...
-local NEB = flos.NEB(images,{k=k_spring})
+local climbing_after = configEnv.neb_climbing_after
+local NEB = flos.NEB(images, {k=k_spring, climbing=climbing_after})
 -- A continuation re-evaluates the saved path as the same FLOS iteration.
 local offset = configEnv.neb_iteration_offset
 local segment_step = 0
@@ -118,22 +119,25 @@ end
 -- Remove global (we use NEB.n_images)
 n_images = nil
 
--- Setup each image relaxation method (note it is prepared for several
--- relaxation methods per-image)
+-- The AiiDA script factory prepends a local selection to this chunk.
+-- Plain neb.lua retains the original CG optimizer.
+local optimizer = neb_optimizer or "cg"
+local function new_optimizer()
+   if optimizer == "cg" then
+      return flos.CG{beta='PR', restart='Powell', line=flos.Line{optimizer=flos.LBFGS{H0=1./25.}}}
+   elseif optimizer == "fire" then
+      -- Native FLOS v0.2.2 examples/neb_simple.lua. FIRE may zero atom 1's force.
+      return flos.FIRE{dt_init=1., direction="global", correct="global"}
+   elseif optimizer == "lbfgs" then
+      return flos.LBFGS{H0=1./50.}
+   end
+   error("Unknown NEB optimizer: "..tostring(optimizer))
+end
+
+-- Each image needs its own optimizer history.
 local relax = {}
 for i = 1, NEB.n_images do
-   -- Select the relaxation method
-   relax[i] = {}
-   relax[i][1] = flos.CG{beta='PR',restart='Powell', line=flos.Line{optimizer = flos.LBFGS{H0 = 1. / 25.} } }
-     -- add more relaxation schemes if needed ;)
-   --relax[i][2] = flos.CG{beta='PR',restart='Powell', line=flos.Line{optimizer = flos.LBFGS{H0 = 1. / 50.} } }
-   --relax[i][3] = flos.CG{beta='PR',restart='Powell', line=flos.Line{optimizer = flos.LBFGS{H0 = 1. / 75.} } }
-   --relax[i][4] = flos.LBFGS{H0 = 1. / 50}
-   --relax[i][5] = flos.FIRE{dt_init = 1., direction="global", correct="global"}
-   if siesta.IONode then
-      NEB:info()
-    end
-
+   relax[i] = new_optimizer()
 end
 
 -- Counter for controlling which image we are currently relaxing
@@ -166,20 +170,18 @@ function siesta_comm()
 
       -- Print information
       IOprint("\nLUA NEB calculator")
+      IOprint("LUA/NEB optimizer "..optimizer)
+      if optimizer == "fire" then
+         IOprint("LUA/NEB warning: FLOS 0.2.2 FIRE zeros the force on atom 1 if all atom forces are nonzero.")
+      end
 
       -- Ensure we update the convergence criteria
       -- from SIESTA (in this way one can ensure siesta options)
       for img = 1, NEB.n_images do
 	 IOprint(("\nLUA NEB relaxation method for image %d:"):format(img))
-	 for i = 1, #relax[img] do
-	    relax[img][i].tolerance = siesta.MD.MaxForceTol * Unit.Ang / Unit.eV
-	    relax[img][i].max_dF = siesta.MD.MaxDispl / Unit.Ang
-
-	    -- Print information for this relaxation method
-	    if siesta.IONode then
-	       relax[img][i]:info()
-	    end
-	 end
+         relax[img].tolerance = siesta.MD.MaxForceTol * Unit.Ang / Unit.eV
+         relax[img].max_dF = siesta.MD.MaxDispl / Unit.Ang
+         if siesta.IONode then relax[img]:info() end
       end
 
       -- This is only reached one time, and that it as the beginning...
@@ -198,7 +200,7 @@ function siesta_comm()
 
    if siesta.state == siesta.MOVE then
 
-      -- Here we are doing the actual LBFGS algorithm.
+      -- Evaluate one replica for the selected optimizer.
       -- We retrieve the current coordinates, the forces
       -- and whether the geometry has relaxed
       siesta.receive({"geom.fa",
@@ -291,39 +293,27 @@ function siesta_move(siesta)
       -- Get the correct NEB force (note that the relaxation
       -- methods require the negative force)
       local F = NEB:force(img, siesta.IONode)
+      -- climbing(img) tests the local energy maximum alone. FLOS also
+      -- checks the global iteration before applying its climbing force.
+      local climbing = NEB.niter > NEB._climbing and NEB:climbing(img)
       IOprint("NEB: max F on image ".. img ..
 		 (" = %10.5f, climbing = %s"):format(F:norm():max(),
-						     tostring(NEB:climbing(img))) )
+						     tostring(climbing)) )
 
-      -- Prepare the relaxation for image `img`
-      local all_xa, weight = {}, flos.Array( #relax[img] )
-      for i = 1, #relax[img] do
-	 all_xa[i] = relax[img][i]:optimize(NEB[img].R, F)
-	 weight[i] = relax[img][i].weight
-      end
-      weight = weight / weight:sum()
-
-      if #relax[img] > 1 then
-	 IOprint("\n weighted average for relaxation: ", tostring(weight))
-      end
-
-      -- Calculate the new coordinates and figure out
-      -- if the algorithm has converged (all forces below)
-      local out_xa = all_xa[1] * weight[1]
-      relaxed = relaxed and relax[img][1]:optimized()
-      for i = 2, #relax[img] do
-	 out_xa = out_xa + all_xa[i] * weight[i]
-	 relaxed = relaxed and relax[img][i]:optimized()
-      end
-
-      -- Copy the optimized coordinates to a table
-      out_R[img] = out_xa
+      -- A single optimizer needs no weight normalization (zero steps give 0/0).
+      out_R[img] = relax[img]:optimize(NEB[img].R, F)
+      relaxed = relaxed and relax[img]:optimized()
 
    end
 
    -- Before we update the coordinates we will write
    -- the current steps results to the result file
    -- (this HAS to be done before updating the coordinates)
+   -- Do not end a requested CI run on the ordinary NEB force criterion.
+   -- NEB.niter includes the offset when replaying a checkpoint.
+   if climbing_after ~= nil and NEB.niter <= climbing_after then
+      relaxed = false
+   end
    NEB:save( siesta.IONode )
    segment_step = segment_step + 1
    checkpoint(relaxed)

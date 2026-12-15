@@ -34,6 +34,33 @@ def test_window_counts_warmup_and_repeated_path_once():
         barrier_history(rows[:2], 9, 5, before, .01)
 
 
+def test_required_climbing_excludes_ordinary_profiles_and_missing_maxima():
+    rows = records([[1, 3, 2]] * 5)
+    assert barrier_history(rows, 5, 2, {}, .01, [[], [], [1], [1], [1]])['barrier_stable']
+    gaps = barrier_history(rows, 5, 2, {}, .01, [[], [], [1], [], [1]])
+    assert not gaps['barrier_stable'] and gaps['window_ev'] == [[2, 1]]
+
+
+@pytest.mark.parametrize('delay,previous_step', [(0, None), (2, 2), (5, 9)])
+def test_climbing_delay_and_global_counter(aiida_profile, delay, previous_step):
+    from types import SimpleNamespace
+    from aiida.common import AttributeDict
+    from aiida_siesta.workflows.neb_recovery import SiestaNEBRecoveryWorkChain as Workflow
+
+    port = Workflow.spec().inputs['climbing_after']
+    assert port.validate(orm.Int(-1))
+    assert not port.validate(orm.Int(delay))
+    ctx = AttributeDict({'attempt': 0})
+    if previous_step:
+        ctx.decision = orm.Dict({'step': previous_step})
+    proc = SimpleNamespace(ctx=ctx, inputs=AttributeDict({'climbing_after': orm.Int(delay)}))
+    inputs = {'metadata': {'options': {}}, 'lua': {'parameters': orm.Dict({'k': 1}), 'retrieve_list': orm.List([])}}
+    Workflow.configure_segment(proc, inputs)
+    assert inputs['lua']['parameters'].get_dict() == {
+        'k': 1, 'neb_iteration_offset': (previous_step or 1) - 1, 'neb_climbing_after': delay,
+    }
+
+
 def logs(energies):
     lines = []
     for index in [0, 2, 1]:
@@ -67,18 +94,30 @@ def test_checkpoint_uses_only_atomically_committed_cycle(aiida_profile):
     buf = StringIO()
     np.savetxt(buf, records([energy])[0])
     checkpoint = 'FLOS-NEB-1 1 1 5 3 0\n0 1 1\n0 0 0\n1 1 3\n1.1 0 0\n2 1 2\n2 0 0\n'
-    def evaluate(text):
+    def evaluate(text, delay=None, stdout=None):
         folder = orm.FolderData()
         for name, value in {'NEB.checkpoint': text, 'NEB.results': buf.getvalue() + '0 0 1',
-                            'aiida.out': logs(energy) + 'WARNING: SCF_NOT_CONV: before wall time exhaustion',
+                            'aiida.out': stdout or logs(energy) + 'WARNING: SCF_NOT_CONV: before wall time exhaustion',
                             'image-1.xyz': 'partially overwritten'}.items():
             folder.base.repository.put_object_from_filelike(BytesIO(value.encode()), name)
-        return assess_segment(folder, path, orm.Str('aiida.out'))
+        args = {} if delay is None else {'climbing_after': orm.Int(delay)}
+        return assess_segment(folder, path, orm.Str('aiida.out'), **args)
     result = evaluate(checkpoint)
     assert result['status']['usable'] and not result['status']['native_converged']
     assert result['path'].get_array('positions')[1, 0, 0] == pytest.approx(1.1)
     assert tuple(result['path'].pbc) == (True, True, False)
     assert result['path'].symbols == ['Si_A']
+    assert result['status']['climbing_images'] == []
+    assert not evaluate(checkpoint, 2)['status']['usable']
+    done = logs(energy) + 'LUA/NEB complete\n'
+    early = checkpoint.replace('5 3 0', '5 3 1')
+    assert not evaluate(early, 5, done)['status']['native_converged']
+    assert evaluate(early, None, done)['status']['native_converged']
+    immediate = early.replace('5 3 1', '0 3 1')
+    status = evaluate(immediate, 0, done)['status']
+    assert status['native_converged'] and status['climbing_images'] == [1]
+    missing = evaluate(immediate, 0, done.replace('true', 'false'))['status']
+    assert not missing['native_converged'] and 'no climbing image' in missing['reason']
     for broken in (checkpoint[:-7], checkpoint.replace('1 1 3', '1 1 9'),
                    checkpoint.replace('0 0 0\n1 1 3', '.1 0 0\n1 1 3')):
         refused = evaluate(broken)
